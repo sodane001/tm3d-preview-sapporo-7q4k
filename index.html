@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>札幌都心 3D 地図</title>
+<style>
+  :root { --bg: #14171c; --panel: rgba(20, 23, 28, .92); --border: #2c323b; --text: #e8ebf0; --sub: #9aa3ae; --accent: #5aa9ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Segoe UI", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  #panel { position: fixed; top: 10px; right: 10px; bottom: 10px; width: 300px; overflow-y: auto; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(6px); }
+  #panel.hidden { display: none; }
+  #toggle { position: fixed; top: 10px; right: 320px; z-index: 2; }
+  #panel.hidden ~ #toggle { right: 10px; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  h2 { font-size: 12px; color: var(--sub); font-weight: 600; margin: 14px 0 6px; letter-spacing: .04em; }
+  .sub { color: var(--sub); font-size: 12px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 3px; }
+  .seg button, button.btn { flex: 1 1 auto; background: #222830; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 6px; font: inherit; cursor: pointer; min-width: 0; }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #08111d; font-weight: 600; }
+  .seg button:hover:not(.on), button.btn:hover { border-color: #4a5463; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .row label.l { min-width: 70px; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row .v { min-width: 46px; text-align: right; color: var(--sub); }
+  .check { display: flex; align-items: center; gap: 6px; margin: 3px 0; cursor: pointer; }
+  input[type=date], input[type=time] { background: #222830; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 6px; font: inherit; color-scheme: dark; }
+  .note { color: var(--sub); font-size: 12px; margin-top: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  #hud { position: fixed; left: 10px; bottom: 10px; color: var(--sub); font-size: 12px; background: rgba(0,0,0,.35);
+    padding: 3px 8px; border-radius: 6px; pointer-events: none; }
+  #info { position: fixed; left: 10px; top: 10px; max-width: 360px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px; display: none; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); z-index: 5; }
+  #loading .box { width: min(440px, 90vw); }
+  #loading h1 { font-size: 22px; margin-bottom: 14px; }
+  .bar { height: 6px; background: #262c35; border-radius: 3px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #compile { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 12px; color: var(--sub); display: none; }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<div id="panel">
+  <h1>札幌都心 3D 地図</h1>
+  <div class="sub" id="updated"></div>
+
+  <h2>視点</h2>
+  <div class="seg" id="mode"></div>
+  <div class="note" id="modeNote"></div>
+
+  <h2>日付と時刻</h2>
+  <div class="row"><input type="date" id="date"><input type="time" id="time" step="60"><button class="btn" id="play">再生</button></div>
+  <div class="row"><input type="range" id="hour" min="0" max="1439" step="1"></div>
+
+  <h2>天気</h2>
+  <div class="seg" id="weather"></div>
+  <label class="check"><input type="checkbox" id="snowCover"> 積雪</label>
+  <div id="snowOpts">
+    <div class="row"><label class="l">雪の量</label><div class="seg" id="snowAmount" style="flex:1"></div></div>
+    <div class="row"><label class="l">車道</label><div class="seg" id="snowRoad" style="flex:1"></div></div>
+    <div class="grid2" id="snowSwitches"></div>
+  </div>
+  <div class="note" id="weatherNote"></div>
+
+  <h2>空・水面</h2>
+  <div class="row"><label class="l">雲の量</label><input type="range" id="clouds" min="0" max="100"><span class="v"></span></div>
+  <div class="row"><label class="l">波の高さ</label><input type="range" id="waves" min="0" max="200"><span class="v"></span></div>
+  <div class="row"><label class="l">星の明るさ</label><input type="range" id="stars" min="0" max="250"><span class="v"></span></div>
+  <div class="row"><label class="l">星の軌跡</label><div class="seg" id="trails" style="flex:1"></div></div>
+  <div class="row"><label class="l">空の演出</label><select id="effect" style="flex:1"></select></div>
+  <div class="row"><label class="l">望遠</label><div class="seg" id="lens" style="flex:1"></div></div>
+  <label class="check"><input type="checkbox" id="guide"> 星の名前と星座線</label>
+  <label class="check"><input type="checkbox" id="natural"> 太陽と月を実際に近い大きさに</label>
+  <label class="check"><input type="checkbox" id="flare" checked> レンズフレア</label>
+  <label class="check"><input type="checkbox" id="clockSky" checked> 街の時計もこの時刻に</label>
+
+  <h2>グラフィック</h2>
+  <div class="seg" id="quality"></div>
+  <h2>シェーダー</h2>
+  <div class="seg" id="shader"></div>
+  <div class="note" id="shaderNote"></div>
+  <h2>描画距離</h2>
+  <div class="row"><input type="range" id="draw" min="0"><span class="v" id="drawV"></span></div>
+
+  <h2>表示</h2>
+  <div class="grid2" id="layers"></div>
+  <label class="check"><input type="checkbox" id="shadows" checked> 影</label>
+  <label class="check"><input type="checkbox" id="windows" checked> 夜の窓明かり</label>
+  <label class="check"><input type="checkbox" id="sway" checked> 木の揺れ</label>
+  <label class="check"><input type="checkbox" id="collide" checked> 歩くときの当たり判定</label>
+  <div style="margin-top:10px"><button class="btn" id="home" style="width:100%">最初の視点に戻る</button></div>
+  <div class="note">操作: 左ドラッグで回転、右ドラッグ（または Shift）で移動、ホイールで拡大縮小。
+    歩くモードでは画面をクリックするとマウスで見回せます（Esc で解除）。W A S D で移動、Shift で走る、Space でジャンプ。</div>
+</div>
+<button class="btn" id="toggle" title="設定を表示/非表示">設定</button>
+<div id="info"></div>
+<div id="hud"></div>
+<div id="compile"></div>
+<div id="loading"><div class="box">
+  <h1>札幌都心 3D 地図</h1>
+  <div id="loadMsg">地図を読み込んでいます…</div>
+  <div class="bar"><div id="loadBar"></div></div>
+  <div class="sub" id="loadSub"></div>
+</div></div>
+<script type="module" src="web/main.js?v=20261215201452"></script>
+</body>
+</html>
